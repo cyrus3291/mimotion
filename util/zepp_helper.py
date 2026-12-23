@@ -242,22 +242,21 @@ def renew_login_token(login_token) -> (str | None, str | None):
 
 # 查询用户在华米云端绑定的手环/手表设备ID
 def get_user_device_id(app_token, userid) -> str | None:
-    url = f"https://api-mifit-cn.huami.com/v1/device/binds.json?userid={userid}"
     headers = {
         "apptoken": app_token,
-        "User-Agent": "MiFit6.14.0 (M2007J1SC; Android 12; Density/2.75)"
+        "User-Agent": "MiFit6.14.0 (2211133C; Android 15; Density/2.75)"
     }
+    # 1. 原接口 binds.json
     try:
+        url = f"https://api-mifit-cn.huami.com/v1/device/binds.json?userid={userid}"
         resp = requests.get(url, headers=headers, timeout=5).json()
         items = resp.get("items", [])
         if items:
-            # 1. 优先匹配 deviceType == 0 (手环/手表)
             for item in items:
                 if item.get("deviceType") == 0:
                     dev_id = item.get("deviceId") or item.get("mac")
                     if dev_id:
                         return str(dev_id).replace(":", "").upper()
-            # 2. 备选：按名称匹配
             for item in items:
                 name = str(item.get("productName", "")).lower()
                 if any(k in name for k in ["band", "watch", "手环", "手表"]):
@@ -265,7 +264,28 @@ def get_user_device_id(app_token, userid) -> str | None:
                     if dev_id:
                         return str(dev_id).replace(":", "").upper()
     except Exception as e:
-        print(f"查询设备列表异常: {e}")
+        print(f"binds.json 查询设备异常: {e}")
+    # 2. 兜底接口 lists.json（binds.json 对部分账号返回 -50000）
+    try:
+        now = int(time.time())
+        params = {
+            "t": now, "callid": now, "userid": userid,
+            "device": "android_35", "device_type": "android_phone",
+            "enableMultiDevice": "false", "v": "2.0", "lang": "zh_CN",
+            "channel": "Normal", "country": "CN", "timezone": "Asia/Shanghai",
+            "cv": "50813_6.14.0",
+        }
+        resp = requests.get(
+            "https://api-mifit-cn.huami.com/v1/device/lists.json",
+            params=params, headers=headers, timeout=5,
+        ).json()
+        for item in resp.get("data", []) or []:
+            if item.get("device_type") == 0 or item.get("deviceType") == 0:
+                dev_id = item.get("deviceid") or item.get("deviceId") or item.get("mac")
+                if dev_id:
+                    return str(dev_id).replace(":", "").upper()
+    except Exception as e:
+        print(f"lists.json 查询设备异常: {e}")
     return None
 
 
